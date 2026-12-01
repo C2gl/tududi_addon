@@ -233,6 +233,13 @@ else
     log_warning "npx not found - skipping migrations"
 fi
 
+# Final tududi 1.x release: keep a fresh export for the move to tududi 2.x,
+# which runs on PostgreSQL only and cannot read this SQLite database. The same
+# script runs before every Home Assistant backup (backup_pre in config.yaml).
+log_warning "This is the final tududi 1.x release. When updating this add-on to 2.x, keep 'Create backup' enabled in the update dialog (see the add-on documentation)."
+log_info "Writing the pre-2.0 export..."
+/usr/bin/tududi-backup-pre.sh || true
+
 # Delegate to upstream entrypoints (prefer official scripts)
 log_info "Looking for Tududi executable..."
 

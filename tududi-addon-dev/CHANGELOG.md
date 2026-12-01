@@ -2,6 +2,40 @@
 
 All notable changes to this add-on will be documented in this file.
 
+## 1.15.1.1
+**ADDED:** automatic export for the move to tududi 2.x (still tududi v1.15.1)
+
+This is the **last 1.x release of this add-on**. tududi 2.0 runs on PostgreSQL
+only and cannot read this add-on's SQLite database, so this release keeps a
+fresh export of all your data that the 2.x add-on will import:
+
+- On every add-on start, and before every Home Assistant backup of the add-on
+  (`backup_pre`), it writes `/data/backups/pre-2.0-export.json.gz` plus a small
+  `pre-2.0-export.fingerprint` file (row counts and newest change of the
+  content tables). The export is made as the first admin, so it holds every
+  account. The 2.x add-on recomputes the fingerprint from the database and only
+  migrates when it matches, so an outdated export is never imported silently.
+- Both files are copied to `/share/tududi-dev/` (stable: `/share/tududi/`), so
+  you can see and download them via Samba or the File editor.
+- The export never blocks start-up or a backup: if it fails, a warning is
+  logged and the previous export is kept.
+
+**Required order for the move to 2.x:**
+1. Update to this release (1.15.1.1) and start the add-on once. The log shows
+   `Export written to ...`.
+2. Use the add-on as normal; the export refreshes itself.
+3. When the 2.x update appears, keep **Create backup** enabled in the update
+   dialog. That backup refreshes the export right before the update and is
+   your way back.
+4. Do not skip this release: Home Assistant always installs the newest add-on
+   version, it cannot step through versions. If 2.x finds no matching export it
+   stops without changing your data; restore the backup from step 3, start
+   1.15.1.1 once and update again.
+
+**Add-on files:** `tududi-backup-pre.sh` (rewritten: the export), new
+`tududi-addon-export.js` (copied into the image), `run.sh` (calls the export
+before start-up), `config.yaml` (`backup_pre`, `TUDUDI_SHARE_DIR`).
+
 ## 1.15.1
 **BUMPED:** bumped to tududi v1.15.1 (from v1.9.6)
 
