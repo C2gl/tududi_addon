@@ -2,6 +2,56 @@
 
 All notable changes to this add-on will be documented in this file.
 
+## 1.15.1
+**BUMPED:** bumped to tududi v1.15.1 (from v1.9.6)
+
+This is the **final tududi 1.x release** and the last one that runs on the
+addon's SQLite database. tududi 2.0 runs on PostgreSQL only and cannot upgrade
+a SQLite install in place, so the addon stays on 1.x until a separate 2.x
+migration release. Pure version bump: no addon option, `run.sh`, translation
+or `build.yaml` change. Skips v1.9.7 (draft #95) and goes straight to the end
+of the 1.x line (52 upstream commits).
+
+**Before tududi 2.0 (coming in a later addon release):** v1.15.0 extended the
+backup so it carries everything a SQLite install needs into 2.0 (#2052). The
+recommended move will be: update to this release, sign in as admin, open
+Backup & Restore and create a backup. It is written to `/data/backups`, so it
+is also part of every Home Assistant backup of the addon. The log now shows an
+upstream warning on every start that SQLite support ends with 2.0; this is
+expected and needs no action yet.
+
+**Upstream highlights (v1.9.7 -> v1.15.1):**
+- Two-factor sign-in with TOTP and recovery codes (#1982).
+- Signed JSON webhooks for reminders, task changes and a daily summary (#1963).
+- Start date and time for tasks and projects (#1973); project completion date
+  and a completed-projects history (#1966).
+- Import tasks from Excel/CSV and export them back (#1977).
+- Tasks open in a side panel (#2001); Today/Tomorrow/Weekend/Next week
+  shortcuts in the date picker (#1965); more search filters (#1964).
+- Shared areas reach loose tasks and restricted projects (#1984).
+- Fixes: due time of recurring tasks (#1938), CalDAV due time both ways
+  (#1933), calendar feeds on DST change days (#1967, #1969), MCP task tools
+  accept "none" priority (#1945).
+- Security backports in v1.15.1: project area/goal access check (#2057), push
+  endpoints limited to browser push services (#2056, #2080).
+
+**Checked, no change needed:**
+- Upstream `Dockerfile`, `backend/cmd/start.sh` and `backend/scripts` are
+  unchanged (apart from a developer email-preview script).
+- New backend dependencies (`csv-parse`, `exceljs`, `qrcode`,
+  `pg-connection-string`) all load with `require()` on Node 22.
+- Database: 6 new migrations, all additive (webhooks, import jobs, user MFA,
+  project completion date and visibility, task/project start dates).
+- Two-factor secrets and webhook URLs are encrypted with the session secret,
+  which the addon already generates and keeps in `/data`.
+- Billing/pricing additions (Paddle, Team plans) are hosted-only and off
+  without their env vars.
+
+**Known limitation:** webhooks use the same safe-request check as CalDAV and
+Apprise, so a webhook to a LAN address (for example a Home Assistant webhook
+on `192.168.x.x:8123`) is refused unless `CALDAV_ALLOW_PRIVATE_HOSTS=true`. The
+addon does not expose that setting yet.
+
 ## 1.9.6
 **BUMPED:** bumped to tududi v1.9.6 (from v1.9.5)
 
