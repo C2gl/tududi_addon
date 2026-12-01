@@ -1,5 +1,5 @@
 name: "Tududi (Development)"
-version: "1.15.1"
+version: "1.15.1.1"
 slug: "tududi-dev"
 description: "Development version of Tududi (v1.15.1) - for testing only, may be unstable"
 url: "https://github.com/c2gl/tududi-addon"
@@ -7,6 +7,11 @@ image: "ghcr.io/c2gl/tududi-addon-dev"
 init: false
 startup: services
 boot: manual
+# Runs inside the add-on before every hot backup (including "create backup"
+# on update) and writes the pre-2.0 export. See tududi-backup-pre.sh.
+backup_pre: /usr/bin/tududi-backup-pre.sh
+environment:
+  TUDUDI_SHARE_DIR: /share/tududi-dev
 arch:
   - amd64
 ports:

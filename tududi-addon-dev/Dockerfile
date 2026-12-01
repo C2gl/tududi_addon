@@ -48,6 +48,9 @@ RUN mkdir -p /app/backend/db /app/backend/uploads /app/backend/public /app/backe
 COPY run.sh /
 RUN chmod a+x /run.sh
 
+# Pre-2.0 export helper (final 1.x release, see tududi-backup-pre.sh)
+COPY tududi-addon-export.js /app/backend/scripts/tududi-addon-export.js
+
 # Copy backup scripts
 COPY tududi-backup-pre.sh /usr/bin/tududi-backup-pre.sh
 COPY tududi-backup-post.sh /usr/bin/tududi-backup-post.sh

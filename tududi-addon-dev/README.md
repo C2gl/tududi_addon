@@ -22,6 +22,26 @@ Tududi is a self-hosted task management application with features like:
 - File uploads
 - SQLite database
 
+## Upgrading to tududi 2.x - read this first
+
+tududi 2.0 runs on PostgreSQL only and cannot read this add-on's SQLite
+database. The data moves through an export that add-on version **1.15.1.1**
+writes automatically (to `/data/backups/` and `/share/tududi-dev/`). Follow
+this order:
+
+1. Update to **1.15.1.1** and start the add-on once. The log shows
+   `Export written to ...`.
+2. When the 2.x update appears, keep **Create backup** enabled in the update
+   dialog. That backup refreshes the export and is your way back.
+3. The 2.x add-on checks that the export matches your database before it
+   moves anything. If it doesn't (for example because 1.15.1.1 was skipped),
+   it stops without changing your data: restore the backup from step 2, start
+   1.15.1.1 once, then update again.
+
+Update to 1.15.1.1 soon: Home Assistant always installs the newest add-on
+version, so once 2.x is released, 1.15.1.1 can no longer be installed on its
+own.
+
 ## Installation
 
 1. Add this repository to your Home Assistant add-on store:
@@ -88,19 +108,12 @@ Tududi ships an MCP (Model Context Protocol) server that exposes task and inbox 
 
 ## Backup Support
 
-This add-on supports Home Assistant's built-in backup functionality. The following backup features are enabled:
+The add-on is backed up while it runs (hot backup). Everything in `/data` is
+included: the SQLite database, uploaded files, the backup exports made under
+**Profile → Backup** (`/data/backups`) and the session secret.
 
-- **Hot Backup**: The add-on continues running during backups to ensure data consistency
-- **Pre-backup Script**: Automatically ensures the database is properly synced before backup
-- **Post-backup Script**: Performs cleanup operations after backup completion
-- **Exclusions**: Temporary files, logs, and cache files are automatically excluded from backups
-
-The following files/directories are excluded from backups:
-- `*.log` files
-- `/data/temp/*` directory
-- `/data/cache/*` directory
-
-Your Tududi data, including the SQLite database, uploaded files, the per-user backup exports made under **Profile → Backup** (stored in `/data/backups`), and configuration, will be included in Home Assistant backups automatically.
+Before every backup the add-on refreshes the pre-2.0 export (see *Upgrading
+to tududi 2.x* above). A copy of that export is kept in `/share/tududi-dev/`.
 
 ## Support
 
