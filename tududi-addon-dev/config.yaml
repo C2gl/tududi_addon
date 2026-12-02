@@ -1,15 +1,17 @@
 name: "Tududi (Development)"
-version: "1.15.1.1"
+version: "2.1.6"
 slug: "tududi-dev"
-description: "Development version of Tududi (v1.15.1) - for testing only, may be unstable"
+description: "Development version of Tududi (v2.1.6) - for testing only, may be unstable"
 url: "https://github.com/c2gl/tududi-addon"
 image: "ghcr.io/c2gl/tududi-addon-dev"
 init: false
 startup: services
 boot: manual
-# Runs inside the add-on before every hot backup (including "create backup"
-# on update) and writes the pre-2.0 export. See tududi-backup-pre.sh.
-backup_pre: /usr/bin/tududi-backup-pre.sh
+# The bundled PostgreSQL keeps its data in /data/postgres. A cold backup
+# stops the add-on first, so the database files in the backup are consistent.
+backup: cold
+# Time for tududi and PostgreSQL to shut down cleanly
+timeout: 30
 environment:
   TUDUDI_SHARE_DIR: /share/tududi-dev
 arch:
