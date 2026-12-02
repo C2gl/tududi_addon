@@ -2,6 +2,15 @@
 
 All notable changes to this add-on will be documented in this file.
 
+## 2.1.6.1
+**FIXED:** the move to PostgreSQL stopped at "Creating the tududi 2.x database
+schema" with `extension "pg_trgm" is not available`. tududi 2.x needs the
+`pg_trgm` extension (search indexes), which Alpine ships in a separate
+`postgresql17-contrib` package; it is now installed, and the image build fails
+if PostgreSQL cannot load the extension. Your 1.x data was not changed by the
+failed attempt: update and start the add-on, and the move runs again from the
+start.
+
 ## 2.1.6
 **BUMPED:** bumped to tududi v2.1.6 (from v1.15.1). **Major update: tududi 2.x
 runs on PostgreSQL only.**

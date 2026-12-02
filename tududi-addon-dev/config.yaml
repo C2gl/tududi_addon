@@ -1,5 +1,5 @@
 name: "Tududi (Development)"
-version: "2.1.6"
+version: "2.1.6.1"
 slug: "tududi-dev"
 description: "Development version of Tududi (v2.1.6) - for testing only, may be unstable"
 url: "https://github.com/c2gl/tududi-addon"
