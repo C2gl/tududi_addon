@@ -28,8 +28,8 @@ configuration:
     name: Upload Path
     description: Directory path for file uploads
   db_file:
-    name: Database File
-    description: Path to the SQLite database file
+    name: 1.x Database File
+    description: Path to a tududi 1.x SQLite database. Only used once, to move 1.x data to the bundled PostgreSQL.
 
 network:
   3002/tcp: Web interface (automatically proxied through Ingress)

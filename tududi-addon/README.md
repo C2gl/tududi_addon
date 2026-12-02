@@ -12,7 +12,32 @@ Tududi is a self-hosted task management application with features like:
 - Telegram bot integration
 - Scheduling capabilities
 - File uploads
-- SQLite database
+- PostgreSQL database (bundled in the add-on)
+
+## Updating from tududi 1.x
+
+tududi 2.x runs on PostgreSQL only. The add-on bundles PostgreSQL and moves
+your 1.x data over automatically on the first start after the update:
+
+1. Keep **Create backup** enabled in the update dialog. That backup holds
+   the 1.x add-on and its data and is your way back.
+2. On first start the add-on copies the 1.x SQLite database, exports the copy
+   (all accounts, attachments and images) and imports it into PostgreSQL. The
+   log shows each step and ends with `Move to PostgreSQL complete`.
+3. Everyone signs in with the same email and password as before, including
+   the admin (the add-on options do not change the admin's password).
+
+What stays behind: the 1.x database is kept as
+`/data/production.sqlite3.pre-2.0`, and a copy of the export is saved in
+`/data/backups/` and `/share/tududi/`.
+
+Not carried over by tududi itself: API tokens (MCP and other clients need a
+new token), two-factor sign-in, active sessions, SSO links and CalDAV client
+connections. Set these up again after the update.
+
+If anything goes wrong, the add-on stops with an error in the log and leaves
+the 1.x database untouched. Start it again to retry, or restore the backup
+from step 1 to go back to 1.x.
 
 ## Installation
 
@@ -56,7 +81,7 @@ db_file: "/data/production.sqlite3"
 | `disable_telegram` | No | `false` | Disable Telegram integration |
 | `disable_scheduler` | No | `false` | Disable the task scheduler |
 | `upload_path` | No | `/data/uploads` | Path for file uploads |
-| `db_file` | No | `/data/production.sqlite3` | SQLite database file location |
+| `db_file` | No | `/data/production.sqlite3` | Location of a tududi 1.x SQLite database. Only used once, to move 1.x data to PostgreSQL. |
 
 *Required for first-time setup
 
@@ -80,19 +105,11 @@ Tududi ships an MCP (Model Context Protocol) server that exposes task and inbox 
 
 ## Backup Support
 
-This add-on supports Home Assistant's built-in backup functionality. The following backup features are enabled:
-
-- **Hot Backup**: The add-on continues running during backups to ensure data consistency
-- **Pre-backup Script**: Automatically ensures the database is properly synced before backup
-- **Post-backup Script**: Performs cleanup operations after backup completion
-- **Exclusions**: Temporary files, logs, and cache files are automatically excluded from backups
-
-The following files/directories are excluded from backups:
-- `*.log` files
-- `/data/temp/*` directory
-- `/data/cache/*` directory
-
-Your Tududi data, including the SQLite database, uploaded files, the per-user backup exports made under **Profile → Backup** (stored in `/data/backups`), and configuration, will be included in Home Assistant backups automatically.
+Home Assistant stops the add-on briefly while it is backed up (cold backup),
+so the bundled PostgreSQL database is always saved in a consistent state.
+Everything in `/data` is included: the database (`/data/postgres`), uploaded
+files, the backup exports made under **Profile → Backup** (`/data/backups`)
+and the session secret.
 
 ## Support
 
