@@ -29,8 +29,8 @@ configuration:
     name: Répertoire de téléchargement
     description: Chemin du répertoire pour les téléchargements de fichiers
   db_file:
-    name: Fichier de base de données
-    description: Chemin vers le fichier de base de données SQLite
+    name: Fichier de base de données 1.x
+    description: Chemin vers une base de données SQLite de tududi 1.x. Utilisé une seule fois, pour transférer les données 1.x vers le PostgreSQL intégré.
 
 network:
   3002/tcp: Interface web (automatiquement proxifiée par Ingress)

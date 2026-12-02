@@ -2,6 +2,48 @@
 
 All notable changes to this add-on will be documented in this file.
 
+## 2.1.6
+**BUMPED:** bumped to tududi v2.1.6 (from v1.15.1). **Major update: tududi 2.x
+runs on PostgreSQL only.** Same build as the development add-on 2.1.6.1, which
+has been verified in Home Assistant (move from 1.x, login, restart).
+
+**What happens on update:** keep **Create backup** enabled in the update
+dialog. On first start the add-on moves your 1.x data to PostgreSQL by itself
+and logs each step:
+1. Starts the bundled PostgreSQL 17 (data in `/data/postgres`, password
+   generated and kept in `/data`, reachable only inside the add-on).
+2. Copies the 1.x SQLite database (with its `-wal`/`-shm` files), brings the
+   copy up to tududi 1.15.1 and exports it with the 1.x code bundled for this
+   purpose. This works from any 1.x version.
+3. Creates the 1.x admin with the same email and password, then imports the
+   export (all accounts with their passwords, data, attachments, images,
+   shares, webhooks, calendar feeds).
+4. Checks that no rows are missing and nothing was skipped, then renames the
+   1.x database to `production.sqlite3.pre-2.0`. A copy of the export stays in
+   `/data/backups/` and `/share/tududi/`.
+
+If any step fails, the add-on stops with a clear error and the 1.x database
+is left untouched; the next start begins again from an empty PostgreSQL
+database. Restoring the backup from the update dialog returns to 1.x.
+
+Not carried over by tududi: API tokens (MCP clients need a new token),
+two-factor sign-in, active sessions, SSO links and CalDAV client connections.
+
+**Add-on changes:**
+- `Dockerfile`, `run.sh`, `translations/en.yaml`: identical to the
+  development add-on (bundled PostgreSQL 17 with `postgresql17-contrib`, the
+  1.x bridge, the one-time move, clean PostgreSQL shutdown).
+- `config.yaml`: `backup: cold` (consistent database backups), `timeout: 30`,
+  `TUDUDI_SHARE_DIR=/share/tududi`; `db_file` is kept to find 1.x data.
+- New `tududi-bridge-export.js`, `tududi-addon-import.js`; removed the unused
+  backup hook scripts.
+- Translations (de/fr/nl): `db_file` describes its new meaning.
+- README: new "Updating from tududi 1.x" section; backup section updated.
+
+**Upstream highlights (v1.15.1 -> v2.1.6):** PostgreSQL only (#1993), plus
+the 2.0/2.1 releases' features and fixes; full notes:
+https://github.com/chrisvel/tududi/releases
+
 ## 1.15.1
 **BUMPED:** bumped to tududi v1.15.1 (from v1.9.6)
 

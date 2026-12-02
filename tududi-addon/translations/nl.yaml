@@ -28,8 +28,8 @@ configuration:
     name: Upload Pad
     description: Directory pad voor bestandsuploads
   db_file:
-    name: Database Bestand
-    description: Pad naar het SQLite-databasebestand
+    name: 1.x-databasebestand
+    description: Pad naar een SQLite-database van tududi 1.x. Wordt maar één keer gebruikt, om de 1.x-gegevens naar de meegeleverde PostgreSQL te verplaatsen.
 
 network:
   3002/tcp: Webinterface (automatisch geproxied via Ingress)

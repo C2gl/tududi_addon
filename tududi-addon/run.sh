@@ -149,9 +149,9 @@ log_info "Upload path set to ${TUDUDI_UPLOAD_PATH}"
 export TUDUDI_BACKUP_PATH="/data/backups"
 log_info "Backup path set to ${TUDUDI_BACKUP_PATH}"
 
-DB_FILE=$(jq --raw-output '.db_file // "/data/production.sqlite3"' "$CONFIG_PATH")
-export DB_FILE
-log_info "Database file set to ${DB_FILE}"
+# db_file: location of the tududi 1.x SQLite database. tududi 2.x runs on the
+# bundled PostgreSQL; this path is only used to find 1.x data to move.
+LEGACY_DB=$(jq --raw-output '.db_file // "/data/production.sqlite3"' "$CONFIG_PATH")
 
 # Set NODE_ENV to production
 export NODE_ENV=production
@@ -184,90 +184,228 @@ fi
 # Home Assistant's ingress handles the actual security
 export TUDUDI_ALLOWED_ORIGINS="*"
 
-# Ensure database, upload and backup directories exist
-log_info "Creating necessary directories..."
-if ! mkdir -p "$(dirname "$DB_FILE")" "$TUDUDI_UPLOAD_PATH" "$TUDUDI_BACKUP_PATH"; then
-    log_fatal "Failed to create directories for database, uploads or backups"
+# Ensure upload and backup directories exist
+if ! mkdir -p "$TUDUDI_UPLOAD_PATH" "$TUDUDI_BACKUP_PATH"; then
+    log_fatal "Failed to create directories for uploads or backups"
 fi
-
-# Verify directories are writable
-if [ ! -w "$(dirname "$DB_FILE")" ]; then
-    log_fatal "Database directory $(dirname "$DB_FILE") is not writable"
-fi
-
 if [ ! -w "$TUDUDI_UPLOAD_PATH" ]; then
     log_fatal "Upload directory ${TUDUDI_UPLOAD_PATH} is not writable"
 fi
-
 if [ ! -w "$TUDUDI_BACKUP_PATH" ]; then
     log_fatal "Backup directory ${TUDUDI_BACKUP_PATH} is not writable"
 fi
 
-# Check if database needs initialization (file doesn't exist or is empty/corrupt)
-if [ ! -f "$DB_FILE" ] || [ ! -s "$DB_FILE" ]; then
-    log_info "Initializing new database..."
-    cd /app/backend || log_fatal "Failed to change directory to /app/backend"
-    
-    if [ -f "scripts/db-init.js" ]; then
-        if ! node scripts/db-init.js; then
-            log_warning "Database initialization script failed - will attempt runtime initialization"
-        else
-            log_info "Database initialized successfully"
-        fi
-    else
-        log_warning "Database initialization script not found - will attempt runtime initialization"
+# ---------------------------------------------------------------------------
+# Bundled PostgreSQL (tududi 2.x runs on PostgreSQL only).
+# Data in /data/postgres, reachable on 127.0.0.1 inside the container only.
+# ---------------------------------------------------------------------------
+PGDATA=/data/postgres
+PG_SOCKET_DIR=/run/postgresql
+PG_PASSWORD_FILE=/data/.postgres_password
+PG_DB=tududi
+PG_USER=tududi
+
+PG_BIN=""
+for d in /usr/libexec/postgresql17 /usr/lib/postgresql/*/bin /usr/bin; do
+    if [ -x "$d/pg_ctl" ] && [ -x "$d/initdb" ]; then PG_BIN="$d"; break; fi
+done
+[ -n "$PG_BIN" ] || log_fatal "PostgreSQL binaries not found"
+
+as_postgres() { su-exec postgres "$@"; }
+psql_admin() { as_postgres "$PG_BIN/psql" -h "$PG_SOCKET_DIR" -U postgres -v ON_ERROR_STOP=1 -qAt "$@"; }
+
+stop_postgres() {
+    if as_postgres "$PG_BIN/pg_ctl" -D "$PGDATA" status >/dev/null 2>&1; then
+        log_info "Stopping PostgreSQL..."
+        as_postgres "$PG_BIN/pg_ctl" -D "$PGDATA" -m fast -w stop >/dev/null || true
     fi
+}
+
+start_postgres() {
+    mkdir -p "$PG_SOCKET_DIR" "$PGDATA"
+    chown postgres:postgres "$PG_SOCKET_DIR" "$PGDATA"
+    chmod 700 "$PGDATA"
+
+    if [ ! -s "$PGDATA/PG_VERSION" ]; then
+        log_info "Initializing the bundled PostgreSQL database..."
+        as_postgres "$PG_BIN/initdb" -D "$PGDATA" -U postgres -E UTF8 --locale=C \
+            --auth-local=trust --auth-host=scram-sha-256 >/dev/null \
+            || log_fatal "PostgreSQL initdb failed"
+    fi
+    if [ ! -s "$PG_PASSWORD_FILE" ]; then
+        ( umask 077 && node -e "process.stdout.write(require('crypto').randomBytes(24).toString('hex'))" > "$PG_PASSWORD_FILE" ) \
+            || log_fatal "Failed to generate the PostgreSQL password"
+    fi
+    PG_PASSWORD=$(cat "$PG_PASSWORD_FILE")
+
+    # A stale pid file after a hard stop is cleaned up by pg_ctl itself
+    log_info "Starting PostgreSQL..."
+    if ! as_postgres "$PG_BIN/pg_ctl" -D "$PGDATA" -w -t 60 \
+        -o "-c listen_addresses=127.0.0.1 -c port=5432 -k $PG_SOCKET_DIR" start; then
+        log_fatal "PostgreSQL failed to start"
+    fi
+
+    if [ "$(psql_admin -c "SELECT 1 FROM pg_roles WHERE rolname='$PG_USER'")" != "1" ]; then
+        psql_admin -c "CREATE ROLE $PG_USER LOGIN PASSWORD '$PG_PASSWORD'" || log_fatal "Failed to create the PostgreSQL role"
+    else
+        psql_admin -c "ALTER ROLE $PG_USER PASSWORD '$PG_PASSWORD'" >/dev/null || log_fatal "Failed to set the PostgreSQL password"
+    fi
+    if [ "$(psql_admin -c "SELECT 1 FROM pg_database WHERE datname='$PG_DB'")" != "1" ]; then
+        psql_admin -c "CREATE DATABASE $PG_DB OWNER $PG_USER" || log_fatal "Failed to create the PostgreSQL database"
+    fi
+}
+
+# Connection settings for tududi 2.x (backend/config/database-settings.js)
+pg_env() {
+    env DB_HOST=127.0.0.1 DB_PORT=5432 DB_NAME="$PG_DB" DB_USER="$PG_USER" DB_PASSWORD="$PG_PASSWORD" "$@"
+}
+
+start_postgres
+
+# ---------------------------------------------------------------------------
+# One-time move of tududi 1.x data (SQLite) to PostgreSQL.
+# The 1.x bridge (/opt/tududi-1x: v1.15.1 backend on the 2.x node_modules)
+# brings a COPY of the SQLite database up to 1.15.1 and exports it; tududi
+# 2.x imports the export. The original SQLite files are only renamed (to
+# *.pre-2.0) after the import has been verified. On any failure the add-on
+# stops and the SQLite files stay untouched; the next start begins again
+# from an empty PostgreSQL database.
+# ---------------------------------------------------------------------------
+MARKER=/data/.migrated-to-postgres
+WORK=/data/migration-tmp
+SHARE_DIR="${TUDUDI_SHARE_DIR:-/share/tududi}"
+BRIDGE=/opt/tududi-1x/backend
+# Content tables compared after the import: PostgreSQL must have at least as
+# many rows as the 1.x database (2.x may add its own rows, never lose any).
+VERIFY_TABLES="users tasks projects notes areas tags inbox_items goals people views comments task_relations daily_plans daily_plan_items task_attachments note_attachments project_attachments inbox_item_attachments webhooks calendar_feeds user_groups group_shares tasks_tags notes_tags projects_tags"
+
+migration_failed() {
+    log_error "$1"
+    log_error "Your 1.x data has NOT been changed (still in ${LEGACY_DB})."
+    log_error "Fix the cause and start the add-on again to retry, or restore the backup made before the update to go back to 1.x."
+    stop_postgres
+    exit 1
+}
+
+rename_legacy_files() {
+    local f
+    for f in "$LEGACY_DB" "$LEGACY_DB-wal" "$LEGACY_DB-shm"; do
+        if [ -e "$f" ]; then mv -f "$f" "$f.pre-2.0" || return 1; fi
+    done
+}
+
+migrate_from_sqlite() {
+    log_warning "Found tududi 1.x data in ${LEGACY_DB}: moving it to PostgreSQL (one-time)..."
+    rm -rf "$WORK" && mkdir -p "$WORK" && chmod 700 "$WORK" || migration_failed "Cannot create ${WORK}"
+
+    # Start every attempt from an empty database (a failed import can leave
+    # half of the data behind)
+    psql_admin -c "DROP DATABASE IF EXISTS $PG_DB WITH (FORCE)" -c "CREATE DATABASE $PG_DB OWNER $PG_USER" \
+        || migration_failed "Could not reset the PostgreSQL database"
+
+    # Work on a copy, including the WAL files (recent changes may live there)
+    local f
+    for f in "$LEGACY_DB" "$LEGACY_DB-wal" "$LEGACY_DB-shm"; do
+        if [ -e "$f" ]; then cp -p "$f" "$WORK/legacy.sqlite3${f#"$LEGACY_DB"}" || migration_failed "Cannot copy $f"; fi
+    done
+
+    local bridge_env=(env -u DB_HOST -u DB_PORT -u DB_NAME -u DB_USER -u DB_PASSWORD -u DATABASE_URL -u DB_DIALECT
+        NODE_ENV=production DB_FILE="$WORK/legacy.sqlite3" TUDUDI_UPLOAD_PATH="$TUDUDI_UPLOAD_PATH"
+        TUDUDI_SESSION_SECRET="$TUDUDI_SESSION_SECRET")
+
+    log_info "Bringing the copy up to tududi 1.15.1..."
+    ( cd "$BRIDGE" && "${bridge_env[@]}" node /app/node_modules/sequelize-cli/lib/sequelize db:migrate --config config/database.js ) \
+        > "$WORK/bridge-migrate.log" 2>&1 \
+        || { tail -n 20 "$WORK/bridge-migrate.log"; migration_failed "Upgrading the copy of the 1.x database failed"; }
+
+    log_info "Exporting the 1.x data..."
+    local rc=0
+    ( cd "$BRIDGE" && "${bridge_env[@]}" node scripts/tududi-bridge-export.js "$WORK/export.json.gz" "$WORK/admin.json" ) \
+        > "$WORK/export.log" 2>&1 || rc=$?
+    if [ "$rc" = 3 ]; then
+        log_info "The 1.x database has no users, nothing to move"
+        rename_legacy_files || migration_failed "Could not rename the 1.x database files"
+        echo "migrated_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) (empty 1.x database)" > "$MARKER"
+        rm -rf "$WORK"
+        return 0
+    elif [ "$rc" != 0 ]; then
+        tail -n 20 "$WORK/export.log"
+        migration_failed "Exporting the 1.x data failed"
+    fi
+    log_info "Export: $(tail -n 1 "$WORK/export.log")"
+
+    # Keep the export: in /data/backups (part of HA backups) and in /share
+    local stamp; stamp=$(date -u +%Y%m%d-%H%M%S)
+    cp "$WORK/export.json.gz" "$TUDUDI_BACKUP_PATH/pre-2.0-export-$stamp.json.gz" || true
+    if mkdir -p "$SHARE_DIR" 2>/dev/null && cp "$WORK/export.json.gz" "$SHARE_DIR/pre-2.0-export-$stamp.json.gz" 2>/dev/null; then
+        log_info "A copy of the export is in ${SHARE_DIR}"
+    else
+        log_warning "Could not copy the export to ${SHARE_DIR}"
+    fi
+
+    log_info "Creating the tududi 2.x database schema..."
+    ( cd /app/backend && pg_env node scripts/with-db-lock.js node scripts/db-prepare.js \
+        && pg_env node scripts/with-db-lock.js node /app/node_modules/sequelize-cli/lib/sequelize db:migrate --config config/database.js ) \
+        > "$WORK/schema.log" 2>&1 \
+        || { tail -n 20 "$WORK/schema.log"; migration_failed "Creating the PostgreSQL schema failed"; }
+
+    log_info "Importing into PostgreSQL..."
+    ( cd /app/backend && pg_env node scripts/tududi-addon-import.js "$WORK/export.json.gz" "$WORK/admin.json" ) \
+        > "$WORK/import.log" 2>&1 \
+        || { tail -n 20 "$WORK/import.log"; migration_failed "Importing into PostgreSQL failed"; }
+    local result; result=$(grep '^{' "$WORK/import.log" | tail -n 1)
+    local admin_email; admin_email=$(jq -r '.admin_email // ""' <<<"$result")
+    log_info "Imported; the 1.x admin ${admin_email} keeps their password"
+    if [ -n "$TUDUDI_USER_EMAIL" ] && [ "${TUDUDI_USER_EMAIL,,}" != "${admin_email,,}" ]; then
+        log_warning "The add-on option tududi_user_email (${TUDUDI_USER_EMAIL}) differs from the 1.x admin (${admin_email}). Sign in as ${admin_email}; update the option to avoid an extra admin account."
+    fi
+
+    # Verify: nothing skipped that should have come across, no rows missing
+    local skipped
+    skipped=$(jq -r '[.stats.calendar_feeds.skipped // 0, .stats.webhooks.skipped // 0] | add' <<<"$result")
+    if [ "$skipped" != "0" ]; then
+        migration_failed "Calendar feeds or webhooks could not be decrypted (skipped: ${skipped}). The session secret differs from the one 1.x used."
+    fi
+    local t lite pg missing=""
+    for t in $VERIFY_TABLES; do
+        lite=$(sqlite3 -readonly "$WORK/legacy.sqlite3" "SELECT count(*) FROM \"$t\"" 2>/dev/null) || continue
+        pg=$(psql_admin -d "$PG_DB" -c "SELECT count(*) FROM \"$t\"" 2>/dev/null) || pg=0
+        if [ "${pg:-0}" -lt "${lite:-0}" ]; then missing+=" $t($pg<$lite)"; fi
+    done
+    if [ -n "$missing" ]; then
+        migration_failed "Verification failed, rows missing in PostgreSQL:${missing}"
+    fi
+    log_info "Verified: no rows missing"
+
+    rename_legacy_files || migration_failed "Could not rename the 1.x database files"
+    {
+        echo "migrated_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "export=$TUDUDI_BACKUP_PATH/pre-2.0-export-$stamp.json.gz"
+        echo "sqlite=${LEGACY_DB}.pre-2.0"
+    } > "$MARKER"
+    rm -rf "$WORK"
+    log_info "Move to PostgreSQL complete. The 1.x database is kept as ${LEGACY_DB}.pre-2.0"
+}
+
+if [ ! -f "$MARKER" ] && [ -s "$LEGACY_DB" ]; then
+    migrate_from_sqlite
 fi
 
-# Run database migrations (CRITICAL for proper schema setup)
+# ---------------------------------------------------------------------------
+# Start tududi (upstream start.sh: schema, migrations, admin from options)
+# and stop PostgreSQL cleanly when the add-on stops.
+# ---------------------------------------------------------------------------
+export DB_HOST=127.0.0.1 DB_PORT=5432 DB_NAME="$PG_DB" DB_USER="$PG_USER" DB_PASSWORD="$PG_PASSWORD"
 cd /app/backend || log_fatal "Failed to change directory to /app/backend"
-log_info "Running database migrations..."
-if command -v npx &> /dev/null; then
-    if npx sequelize-cli db:migrate --config config/database.js 2>&1 | tee /tmp/migration.log; then
-        log_info "Migrations completed successfully"
-    else
-        log_warning "Migration failed, but continuing startup (may be expected for new installations)"
-        cat /tmp/migration.log || true
-    fi
-else
-    log_warning "npx not found - skipping migrations"
-fi
-
-# Delegate to upstream entrypoints (prefer official scripts)
-log_info "Looking for Tududi executable..."
-
-if [ -x "/app/scripts/docker-entrypoint.sh" ]; then
-    log_info "Using upstream entrypoint: /app/scripts/docker-entrypoint.sh"
-    exec /app/scripts/docker-entrypoint.sh
-fi
-
-if [ -x "/app/backend/cmd/start.sh" ]; then
-    log_info "Using upstream start script: /app/backend/cmd/start.sh"
-    exec /app/backend/cmd/start.sh
-fi
-
-# Backwards-compatible fallbacks
-if [ -x "/app/tududi" ]; then
-    log_info "Executing /app/tududi"
-    exec /app/tududi --port "${PORT}"
-fi
-
-if [ -f "/app/main.py" ]; then
-    if ! command -v python3 &> /dev/null; then
-        log_fatal "Python3 not found but main.py exists"
-    fi
-    log_info "Executing Python main.py"
-    exec python3 /app/main.py --port "${PORT}"
-fi
-
-# If nothing worked, log error and list contents
-log_error "No executable found to start Tududi"
-log_error "Listing /app contents for debugging:"
-ls -la /app || log_error "Failed to list /app directory"
-
-if [ -d "/app/backend" ]; then
-    log_error "Listing /app/backend contents:"
-    ls -la /app/backend || log_error "Failed to list /app/backend directory"
-fi
-
-log_fatal "Failed to start Tududi - no valid executable found"
+log_info "Starting Tududi..."
+set +e
+/app/backend/cmd/start.sh &
+APP_PID=$!
+trap 'kill -TERM "$APP_PID" 2>/dev/null' TERM INT
+APP_RC=0
+while kill -0 "$APP_PID" 2>/dev/null; do
+    wait "$APP_PID"
+    APP_RC=$?
+done
+stop_postgres
+exit "$APP_RC"

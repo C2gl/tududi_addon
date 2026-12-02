@@ -29,8 +29,8 @@ configuration:
     name: Upload-Pfad
     description: Verzeichnispfad für Datei-Uploads
   db_file:
-    name: Datenbankdatei
-    description: Pfad zur SQLite-Datenbankdatei
+    name: 1.x-Datenbankdatei
+    description: Pfad zu einer SQLite-Datenbank von tududi 1.x. Wird nur einmal verwendet, um die 1.x-Daten in das mitgelieferte PostgreSQL zu übertragen.
 
 network:
   3002/tcp: Weboberfläche (automatisch über Ingress weitergeleitet)
