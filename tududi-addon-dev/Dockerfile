@@ -2,13 +2,15 @@ ARG BUILD_FROM
 FROM $BUILD_FROM
 
 # Install dependencies (PostgreSQL 17 is bundled: tududi 2.x runs on
-# PostgreSQL only; sqlite is used to read 1.x databases during the move)
+# PostgreSQL only and needs the pg_trgm extension from -contrib; sqlite is
+# used to read 1.x databases during the move)
 RUN apk add --no-cache \
     bash \
     nodejs \
     npm \
     postgresql17 \
     postgresql17-client \
+    postgresql17-contrib \
     su-exec \
     sqlite \
     jq \
@@ -62,6 +64,16 @@ COPY tududi-addon-import.js /app/backend/scripts/tududi-addon-import.js
 # Fail the build if the app or the bridge cannot load
 RUN cd /app/backend && NODE_ENV=production node -e "require('sequelize'); require('pg'); require('express')" && \
     cd /opt/tududi-1x/backend && NODE_ENV=production node -e "require('sqlite3'); require('./services/userDataTransfer')"
+
+# Fail the build if the bundled PostgreSQL cannot load the extension tududi
+# needs (pg_trgm, from postgresql17-contrib)
+RUN PGBIN=$(ls -d /usr/libexec/postgresql17 2>/dev/null || echo /usr/bin) && \
+    mkdir -p /tmp/pgcheck /run/postgresql && chown postgres:postgres /tmp/pgcheck /run/postgresql && \
+    su-exec postgres "$PGBIN/initdb" -D /tmp/pgcheck -U postgres --auth-local=trust >/dev/null && \
+    su-exec postgres "$PGBIN/pg_ctl" -D /tmp/pgcheck -w -o "-c listen_addresses= -k /run/postgresql" start >/dev/null && \
+    su-exec postgres psql -h /run/postgresql -U postgres -v ON_ERROR_STOP=1 -qAt -c "CREATE EXTENSION pg_trgm" && \
+    su-exec postgres "$PGBIN/pg_ctl" -D /tmp/pgcheck -w stop >/dev/null && \
+    rm -rf /tmp/pgcheck
 
 # Create necessary directories
 RUN mkdir -p /app/backend/uploads /app/backend/public /app/backend/locales
