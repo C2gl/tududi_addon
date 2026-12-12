@@ -2,6 +2,29 @@
 
 All notable changes to this add-on will be documented in this file.
 
+## 2.1.7
+**BUMPED:** bumped to tududi v2.1.7 (from v2.1.6). Small release with no add-on
+changes: no new dependencies, no database migrations, and the upstream
+Dockerfile and start-up script are unchanged. The automatic move from 1.x to
+PostgreSQL works exactly as in 2.1.6, so updating straight from a 1.x version
+is still fine (keep **Create backup** enabled).
+
+**New in tududi:**
+- Pomodoro: alarm sound and a notification that stays until clicked when a
+  session ends (asks for browser notification permission).
+- Task side panel: copy link and delete.
+- Inbox: open a task right after capturing it; hint to the `/` menu.
+- Today: open a calendar event's meeting link.
+- Mobile: larger touch targets and text on small screens.
+
+**Fixed in tududi:**
+- Webhooks now send `task.updated` when a task's tags change.
+- The code block copy button in Markdown no longer submits the task form.
+- Blocked count refreshes after subtasks are completed.
+- Weekday picker shows when creating a habit.
+- Sidebar scrolls over items in expanded sections.
+- Keyboard shortcuts show Option instead of Alt on a Mac.
+
 ## 2.1.6.1
 **FIXED:** the move to PostgreSQL stopped at "Creating the tududi 2.x database
 schema" with `extension "pg_trgm" is not available`. tududi 2.x needs the
