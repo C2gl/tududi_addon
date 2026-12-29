@@ -1,7 +1,7 @@
 name: "Tududi (Development)"
-version: "2.1.7"
+version: "2.2.0"
 slug: "tududi-dev"
-description: "Development version of Tududi (v2.1.7) - for testing only, may be unstable"
+description: "Development version of Tududi (v2.2.0) - for testing only, may be unstable"
 url: "https://github.com/c2gl/tududi-addon"
 image: "ghcr.io/c2gl/tududi-addon-dev"
 init: false
@@ -14,6 +14,9 @@ backup: cold
 timeout: 30
 environment:
   TUDUDI_SHARE_DIR: /share/tududi-dev
+  # tududi's OAuth sign-in for MCP needs a public https address, which the
+  # add-on does not have (upstream then assumes http://localhost:3002)
+  TUDUDI_MCP_OAUTH: "false"
 arch:
   - amd64
 ports:
