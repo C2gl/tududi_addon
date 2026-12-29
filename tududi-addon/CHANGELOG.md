@@ -2,6 +2,41 @@
 
 All notable changes to this add-on will be documented in this file.
 
+## 2.2.0
+**BUMPED:** bumped to tududi v2.2.0 (from v2.1.7, via v2.1.8 - v2.1.12). The
+upstream Dockerfile and start-up script are unchanged. Six database migrations
+run on first start; keep **Create backup** enabled in the update dialog.
+Updating straight from a 1.x version still works.
+
+**Add-on change:**
+- `config.yaml`: sets `TUDUDI_MCP_OAUTH=false`. tududi can now sign in MCP
+  apps with OAuth, but that needs a public https address the add-on does not
+  have. Left on, Profile > MCP would show `http://localhost:3002` and MCP
+  clients without a token would be sent there. API keys work as before.
+
+**Good to know (data clean-up by the migrations):**
+- Subtasks that were moved to another project are detached from their old
+  parent task and stay in the project they were moved to.
+- Collaborators lose leftover access to tasks and notes that were moved out
+  of a shared project or goal.
+- Habits marked as done by an old backup are open again.
+
+**New in tududi:**
+- Color themes (Classic, Sage, Clay, Mulberry) and a separate Appearance page
+  in the user menu; readable text on background photos.
+- Daily Brief is linked from Insights and the app launcher.
+- Project owners see tasks and notes that collaborators add to their projects.
+
+**Fixed in tududi:**
+- Several access and information disclosure gaps, and updated dependencies.
+- Recurring tasks: the end date is included in every timezone, daily and
+  weekly tasks follow the local calendar, the last occurrence counts once.
+- Subtasks keep their parent's project, area and goal.
+- Cancelled and archived tasks no longer count as open in the metrics.
+- MCP: `list_tasks` and `create_task` reject unknown fields instead of
+  ignoring them.
+- A loading screen instead of a blank page while translations load.
+
 ## 2.1.7
 **BUMPED:** bumped to tududi v2.1.7 (from v2.1.6). Small release with no add-on
 changes: no new dependencies, no database migrations, and the upstream
