@@ -2,6 +2,22 @@
 
 All notable changes to this add-on will be documented in this file.
 
+## 2.2.1
+**BUMPED:** bumped to tududi v2.2.1 (from v2.2.0). A small bug-fix release: no
+database migrations, no new dependencies and no add-on changes. Updating
+straight from a 1.x version still works.
+
+**New in tududi:**
+- Search: a "has no Area" filter for tasks. Combine it with "has no Project"
+  to find tasks that are not filed anywhere.
+
+**Fixed in tududi:**
+- Calendar and date picker no longer skip a month when you navigate from the
+  29th, 30th or 31st.
+- Global search no longer shows results of an earlier, slower search.
+- MCP: date-only ranges in the habit tools cover whole days in your timezone,
+  and `list_people` with `archived` returns active and archived contacts.
+
 ## 2.2.0
 **BUMPED:** bumped to tududi v2.2.0 (from v2.1.7, via v2.1.8 - v2.1.12). The
 upstream Dockerfile and start-up script are unchanged. Six database migrations
